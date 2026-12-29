@@ -4245,6 +4245,60 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
 })();
 </script>
+<script id="vm-fotos">
+(function(){
+  // Las fotos se guardan en IndexedDB (mucho más espacio que localStorage) y quedan en este equipo
+  const mem=new Map(); let idb=null, corriendo=false;
+  const leer=loadLocal, guardar=saveLocal, pintar=renderKanban;
+  const conFotos=l=>l.map(p=>(!(p.fotos&&p.fotos.length)&&mem.has(p.id))?{...p,fotos:mem.get(p.id)}:p);
+  const poner=(id,fotos)=>{
+    if(mem.get(id)===fotos) return;
+    mem.set(id,fotos);
+    if(idb) idb.transaction('f','readwrite').objectStore('f').put(fotos,id);
+  };
+  loadLocal=()=>conFotos(leer());
+  saveLocal=function(list){
+    if(!idb) return guardar(list);
+    guardar(list.map(p=>{
+      if(!(p.fotos&&p.fotos.length)) return p;
+      poner(p.id,p.fotos); return {...p,fotos:[],hasFotos:true};
+    }));
+  };
+  renderKanban=function(){ projects=conFotos(projects); pintar(); };
+  loadFotasFromDrive=async function(){
+    if(!accessToken||corriendo) return;
+    const cola=conFotos(projects).filter(p=>p.fotosBundleId&&!(p.fotos&&p.fotos.length));
+    if(!cola.length) return;
+    corriendo=true;
+    const total=cola.length; let hechas=0;
+    async function obrero(){
+      let p;
+      while((p=cola.shift())){
+        try{
+          const d=JSON.parse(await driveDownload(p.fotosBundleId));
+          if(d&&d.fotos&&d.fotos.length) poner(p.id,d.fotos);
+        }catch(e){ console.warn('foto',p.folio,e); }
+        hechas++; setStatus('📷 Cargando fotos '+hechas+' de '+total);
+        if(hechas%12===0) renderKanban();
+      }
+    }
+    await Promise.all(Array.from({length:6},obrero));
+    corriendo=false; renderKanban(); saveLocal(projects);
+    setStatus('📷 Fotos cargadas');
+  };
+  const req=indexedDB.open('vm_fotos',1);
+  req.onupgradeneeded=()=>req.result.createObjectStore('f');
+  req.onsuccess=()=>{
+    idb=req.result;
+    const cur=idb.transaction('f').objectStore('f').openCursor();
+    cur.onsuccess=()=>{
+      const c=cur.result;
+      if(c){ if(!mem.has(c.key)) mem.set(c.key,c.value); c.continue(); }
+      else if(document.getElementById('app').style.display!=='none') renderKanban();
+    };
+  };
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script id="vm-db">
 (function(){
