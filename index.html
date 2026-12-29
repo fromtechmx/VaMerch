@@ -491,6 +491,30 @@ textarea.fc{min-height:80px;resize:vertical}
   .user-name{display:none}
 }
 </style>
+<style id="vm-diseno">
+:root{--accent:#683D8F;--accent-h:#522f73;--bg:#f6f4f9;--line:#e6e1ee;--r:14px}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--accent:#a37bd0;--accent-h:#b793de;--paper:#211c2b;--bg:#15111d;--line:#362e45}}
+.app-header{background:#683D8F;border:0;color:#fff;height:60px}
+.app-header .app-logo,.app-header .user-name{color:#fff}
+.app-header .tab-btn,.app-header .tab-btn.active{background:rgba(255,255,255,.18);color:#fff}
+.app-header .hdr-btn{background:rgba(255,255,255,.14);border-color:transparent}
+.app-header .role-pill{background:#fff;color:#683D8F}
+.k-col{width:288px}
+.kanban-main>div[style]{flex-wrap:wrap}
+.k-head{background:var(--paper)!important;color:var(--ink);border:1px solid var(--line);border-bottom:0;border-top:4px solid var(--tono,#683D8F);border-radius:14px 14px 0 0;letter-spacing:.02em}
+.stage-pendiente{--tono:#ea580c}.stage-cotizando{--tono:#2563eb}.stage-cotizado{--tono:#ca8a04}.stage-autorizado{--tono:#16a34a}
+.stage-fichatecnica{--tono:#0891b2}.stage-produccion{--tono:#7c3aed}.stage-entregado{--tono:#047857}.stage-perdido{--tono:#dc2626}
+.k-body{border-radius:0 0 14px 14px}
+.k-card{border-radius:12px;border:1px solid var(--line);box-shadow:none}
+.k-thumb{height:90px}
+.kc-cli{font-size:14.5px}
+.vm-res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 20px 0;flex-shrink:0}
+.vm-kpi{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.vm-kpi span{display:block;font-size:12px;color:var(--soft);font-weight:600}
+.vm-kpi b{font-size:22px;font-weight:900}
+.vm-kpi small{display:block;font-size:11px;color:var(--soft)}
+@media(max-width:800px){.vm-res{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px 0}}
+</style>
 </head>
 <body>
 
@@ -4179,6 +4203,103 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('btn-email-tasks').addEventListener('click',emailTasks);
   $('btn-wa-tasks').addEventListener('click',waTasks);
 });
+</script>
+<script id="vm-resumen">
+(function(){
+  const base=renderKanban, mx=n=>'$'+Math.round(n).toLocaleString('es-MX');
+  renderKanban=function(){
+    base();
+    const main=document.querySelector('.kanban-main'); if(!main) return;
+    let box=document.getElementById('vm-res');
+    if(!box){box=document.createElement('div');box.id='vm-res';box.className='vm-res';main.prepend(box);}
+    const de=a=>projects.filter(p=>a.includes(p.estado));
+    const suma=a=>a.reduce((s,p)=>s+(parseFloat(p.monto)||0),0);
+    const k=(t,a,n)=>`<div class="vm-kpi"><span>${t}</span><b>${a.length}</b><small>${n}</small></div>`;
+    const pen=de(['pendiente','cotizando']), cot=de(['cotizado']), cur=de(['autorizado','fichatecnica','produccion']), ent=de(['entregado']);
+    box.innerHTML=k('Por cotizar',pen,'Meta: responder en 24 h')+k('Cotizadas sin cierre',cot,mx(suma(cot))+' sin IVA')+k('En proceso',cur,mx(suma(cur))+' sin IVA')+k('Entregadas',ent,mx(suma(ent))+' sin IVA');
+  };
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<script id="vm-db">
+(function(){
+  if(!window.supabase) return;                     // sin librería, la app sigue igual con Drive
+  const CORREO='hola@vamerch.mx';
+  const db=window.supabase.createClient('https://heslodnzhcpshcksswzl.supabase.co','sb_publishable_uVQIZo21WjRcoUIC7MlyjA_3NlajQhF');
+  const baseSave=saveLocal;
+  let timer=null, busy=false, otra=false;
+  const btn=document.createElement('button');
+  btn.id='vm-db-btn'; btn.className='hdr-btn'; btn.type='button';
+  const estado=t=>{btn.textContent=t;};
+  estado('Base de datos: conectar');
+  const ref=document.getElementById('btn-sync'); if(ref) ref.before(btn);
+
+  const limpio=o=>JSON.parse(JSON.stringify(o));
+  const firma=o=>JSON.stringify(o,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort()):v);
+
+  async function leerTodo(){
+    const filas=[];
+    for(let i=0;;i+=1000){
+      const {data,error}=await db.from('peticiones').select('id,datos').order('id').range(i,i+999);
+      if(error) throw error;
+      filas.push(...data);
+      if(data.length<1000) return filas;
+    }
+  }
+  async function sincronizar(){
+    if(!accessToken) return;                       // solo con la app abierta
+    const {data:{session}}=await db.auth.getSession();
+    if(!session){ estado('Base de datos: conectar'); return; }
+    if(busy){ otra=true; return; }
+    busy=true; estado('Guardando en base…');
+    try{
+      const remoto=new Map((await leerTodo()).map(f=>[f.id,f.datos]));
+      const antes=firma(limpio(projForBackup(projects)));
+      projects=merge(projects,[...remoto.values()]);
+      baseSave(projects);
+      if(firma(limpio(projForBackup(projects)))!==antes) renderKanban();
+      const cambios=limpio(projForBackup(projects)).filter(p=>{
+        const r=remoto.get(p.id);
+        return !r || ((p.updatedAt||0)>=(r.updatedAt||0) && firma(p)!==firma(r));
+      }).map(p=>({id:p.id,datos:p,actualizado:new Date().toISOString()}));
+      for(let i=0;i<cambios.length;i+=100){
+        const {error}=await db.from('peticiones').upsert(cambios.slice(i,i+100));
+        if(error) throw error;
+      }
+      estado('Base de datos al día');
+    }catch(e){
+      console.error('vm-db:',e); estado('⚠️ Base sin guardar');
+      toast('⚠️ No se pudo guardar en la base de datos');
+    }finally{
+      busy=false;
+      if(otra){ otra=false; programar(); }
+    }
+  }
+  function programar(){ clearTimeout(timer); timer=setTimeout(sincronizar,2000); }
+  saveLocal=function(list){ baseSave(list); programar(); };
+
+  function pedirClave(){
+    const d=document.createElement('dialog');
+    d.style.cssText='border:0;border-radius:14px;padding:20px;max-width:320px;width:90%';
+    d.innerHTML='<form method="dialog"><h3 style="margin:0 0 8px">Base de datos</h3><p style="margin:0 0 10px;font-size:13px">Cuenta: '+CORREO+'</p><input type="password" autocomplete="current-password" placeholder="Contraseña" required style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:8px"><p role="alert" style="color:#dc2626;font-size:12px;margin:0 0 8px"></p><button value="ok">Entrar</button> <button value="no" formnovalidate>Cancelar</button></form>';
+    document.body.append(d); d.showModal();
+    d.querySelector('form').addEventListener('submit',async ev=>{
+      if(ev.submitter&&ev.submitter.value==='no') return;
+      ev.preventDefault();
+      const {error}=await db.auth.signInWithPassword({email:CORREO,password:d.querySelector('input').value});
+      if(error){ d.querySelector('[role=alert]').textContent='No se pudo entrar. Revisa la contraseña.'; return; }
+      d.close(); sincronizar();
+    });
+    d.addEventListener('close',()=>d.remove());
+  }
+  btn.addEventListener('click',async()=>{
+    const {data:{session}}=await db.auth.getSession();
+    session?sincronizar():pedirClave();
+  });
+  const out=document.getElementById('btn-logout'); if(out) out.addEventListener('click',()=>{ if(!accessToken){ db.auth.signOut(); estado('Base de datos: conectar'); } });
+  setTimeout(sincronizar,4000);
+  setInterval(sincronizar,5*60*1000);
+})();
 </script>
 </body>
 </html>
