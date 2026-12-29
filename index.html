@@ -4288,7 +4288,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       ev.preventDefault();
       const {error}=await db.auth.signInWithPassword({email:CORREO,password:d.querySelector('input').value});
       if(error){ d.querySelector('[role=alert]').textContent='No se pudo entrar. Revisa la contraseña.'; return; }
-      d.close(); sincronizar();
+      d.close(); sincronizar(); if(!localStorage.getItem(PIN)) dialogoPin(true);
     });
     d.addEventListener('close',()=>d.remove());
   }
@@ -4297,6 +4297,55 @@ document.addEventListener('DOMContentLoaded',()=>{
     session?sincronizar():pedirClave();
   });
   const out=document.getElementById('btn-logout'); if(out) out.addEventListener('click',()=>{ if(!accessToken){ db.auth.signOut(); estado('Base de datos: conectar'); } });
+
+  // ── PIN: candado de pantalla de este equipo (la seguridad de la base sigue siendo la contraseña) ──
+  const PIN='vm_pin_v1';
+  const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const huella=async(pin,sal)=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sal+':'+pin)));
+  const estilo=document.createElement('style');
+  estilo.textContent='#vm-pin{border:0;border-radius:14px;padding:22px;max-width:300px;width:90%}#vm-pin::backdrop{background:#2a1a3a}#vm-pin input{width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font-size:22px;text-align:center;letter-spacing:6px}';
+  document.head.append(estilo);
+  function dialogoPin(crear){
+    if(document.getElementById('vm-pin')) return;
+    const campo=n=>'<input type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,6}" maxlength="6" required aria-label="'+n+'" placeholder="'+n+'">';
+    const d=document.createElement('dialog'); d.id='vm-pin';
+    d.innerHTML='<form><h3 style="margin:0 0 10px">'+(crear?'Crea tu PIN (4 a 6 números)':'Escribe tu PIN')+'</h3>'+campo('PIN')+(crear?campo('Repite'):'')+'<p role="alert" style="color:#dc2626;font-size:12px;margin:0 0 8px"></p><button>'+(crear?'Guardar':'Entrar')+'</button>'+(crear?'':' <button type="button" data-olvide>Olvidé mi PIN</button>')+'</form>';
+    let listo=false, ocupado=false;
+    const cerrar=()=>{ listo=true; d.close(); d.remove(); };
+    const salir=async()=>{ localStorage.removeItem(PIN); await db.auth.signOut(); location.reload(); };
+    d.addEventListener('cancel',e=>e.preventDefault());
+    d.addEventListener('close',()=>{ if(!listo) d.showModal(); });
+    const aviso=t=>{ d.querySelector('[role=alert]').textContent=t; };
+    d.querySelector('form').addEventListener('submit',async ev=>{
+      ev.preventDefault(); if(ocupado) return; ocupado=true;
+      const [a,b]=[...d.querySelectorAll('input')];
+      if(crear){
+        if(a.value!==b.value) aviso('Los PIN no coinciden.');
+        else{
+          const sal=hex(crypto.getRandomValues(new Uint8Array(16)));
+          localStorage.setItem(PIN,JSON.stringify({sal,h:await huella(a.value,sal),fallos:0}));
+          cerrar();
+        }
+      }else{
+        const g=JSON.parse(localStorage.getItem(PIN));
+        if(await huella(a.value,g.sal)===g.h){ g.fallos=0; localStorage.setItem(PIN,JSON.stringify(g)); cerrar(); }
+        else{
+          g.fallos++; localStorage.setItem(PIN,JSON.stringify(g)); a.value='';
+          if(g.fallos>=5) await salir(); else aviso('PIN incorrecto. Quedan '+(5-g.fallos)+' intentos.');
+        }
+      }
+      ocupado=false;
+    });
+    const o=d.querySelector('[data-olvide]'); if(o) o.addEventListener('click',salir);
+    document.body.append(d); d.showModal();
+  }
+  if(localStorage.getItem(PIN)) dialogoPin(false);
+  else db.auth.getSession().then(({data:{session}})=>{ if(session) dialogoPin(true); });
+  let oculto=0;                                     // vuelve a pedirlo tras 10 min en segundo plano
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden) oculto=Date.now();
+    else if(oculto && Date.now()-oculto>10*60*1000 && localStorage.getItem(PIN)) dialogoPin(false);
+  });
   setTimeout(sincronizar,4000);
   setInterval(sincronizar,5*60*1000);
 })();
