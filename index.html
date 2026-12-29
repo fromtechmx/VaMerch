@@ -508,6 +508,7 @@ textarea.fc{min-height:80px;resize:vertical}
 .k-card{border-radius:12px;border:1px solid var(--line);box-shadow:none}
 .k-thumb{height:90px}
 .kc-cli{font-size:14.5px}
+#vm-db-btn,#vm-g-btn{width:auto!important;white-space:nowrap;font-size:12px;font-weight:700;padding:0 12px;color:#fff}
 .vm-res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 20px 0;flex-shrink:0}
 .vm-kpi{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .vm-kpi span{display:block;font-size:12px;color:var(--soft);font-weight:600}
@@ -4224,7 +4225,8 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script id="vm-db">
 (function(){
   if(!window.supabase) return;                     // sin librería, la app sigue igual con Drive
-  const CORREO='hola@vamerch.mx';
+  const CORREO='hola@vamerch.mx';   // identidad de Ventas dentro de la app
+  const DOMINIO='@vamerch.local';    // usuarios inventados: no son buzones de correo
   const db=window.supabase.createClient('https://heslodnzhcpshcksswzl.supabase.co','sb_publishable_uVQIZo21WjRcoUIC7MlyjA_3NlajQhF');
   const baseSave=saveLocal;
   let timer=null, busy=false, otra=false;
@@ -4247,7 +4249,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     }
   }
   async function sincronizar(){
-    if(!accessToken) return;                       // solo con la app abierta
+    if(document.getElementById('app').style.display==='none') return;   // solo con la app abierta
     const {data:{session}}=await db.auth.getSession();
     if(!session){ estado('Base de datos: conectar'); return; }
     if(busy){ otra=true; return; }
@@ -4281,12 +4283,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   function pedirClave(){
     const d=document.createElement('dialog');
     d.style.cssText='border:0;border-radius:14px;padding:20px;max-width:320px;width:90%';
-    d.innerHTML='<form method="dialog"><h3 style="margin:0 0 8px">Base de datos</h3><p style="margin:0 0 10px;font-size:13px">Cuenta: '+CORREO+'</p><input type="password" autocomplete="current-password" placeholder="Contraseña" required style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:8px"><p role="alert" style="color:#dc2626;font-size:12px;margin:0 0 8px"></p><button value="ok">Entrar</button> <button value="no" formnovalidate>Cancelar</button></form>';
+    d.innerHTML='<form method="dialog"><h3 style="margin:0 0 8px">Base de datos</h3><p style="margin:0 0 10px;font-size:13px">Usuario: ventas</p><input type="password" autocomplete="current-password" placeholder="Contraseña" required style="width:100%;box-sizing:border-box;padding:9px;margin-bottom:8px"><p role="alert" style="color:#dc2626;font-size:12px;margin:0 0 8px"></p><button value="ok">Entrar</button> <button value="no" formnovalidate>Cancelar</button></form>';
     document.body.append(d); d.showModal();
     d.querySelector('form').addEventListener('submit',async ev=>{
       if(ev.submitter&&ev.submitter.value==='no') return;
       ev.preventDefault();
-      const {error}=await db.auth.signInWithPassword({email:CORREO,password:d.querySelector('input').value});
+      const {error}=await db.auth.signInWithPassword({email:'ventas'+DOMINIO,password:d.querySelector('input').value});
       if(error){ d.querySelector('[role=alert]').textContent='No se pudo entrar. Revisa la contraseña.'; return; }
       d.close(); sincronizar(); if(!localStorage.getItem(PIN)) dialogoPin(true);
     });
@@ -4296,7 +4298,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const {data:{session}}=await db.auth.getSession();
     session?sincronizar():pedirClave();
   });
-  const out=document.getElementById('btn-logout'); if(out) out.addEventListener('click',()=>{ if(!accessToken){ db.auth.signOut(); estado('Base de datos: conectar'); } });
+  const out=document.getElementById('btn-logout'); if(out) out.addEventListener('click',()=>{ if(document.getElementById('app').style.display==='none'){ db.auth.signOut(); estado('Base de datos: conectar'); } });
 
   // ── PIN: candado de pantalla de este equipo (la seguridad de la base sigue siendo la contraseña) ──
   const PIN='vm_pin_v1';
@@ -4341,11 +4343,44 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   if(localStorage.getItem(PIN)) dialogoPin(false);
   else db.auth.getSession().then(({data:{session}})=>{ if(session) dialogoPin(true); });
-  let oculto=0;                                     // vuelve a pedirlo tras 10 min en segundo plano
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden) oculto=Date.now();
-    else if(oculto && Date.now()-oculto>10*60*1000 && localStorage.getItem(PIN)) dialogoPin(false);
-  });
+
+  // ── Entrar sin Google en un equipo que ya tiene sesión de base ──
+  const baseDrive=syncToDrive;
+  syncToDrive=function(){
+    if(!accessToken){ setStatus('🗄️ Sin Google: se guarda en la base, no en Drive'); return Promise.resolve(); }
+    return baseDrive.apply(this,arguments);
+  };
+  const gbtn=document.createElement('button');
+  gbtn.type='button'; gbtn.id='vm-g-btn'; gbtn.className='hdr-btn'; gbtn.textContent='Conectar Google';
+  gbtn.addEventListener('click',()=>doLogin());
+  async function entrarSinGoogle(){
+    if(location.hash.includes('access_token=')) return;
+    const {data:{session}}=await db.auth.getSession();
+    if(!session || accessToken) return;
+    currentUser={email:CORREO,name:'Ventas'}; userRole='ventas';
+    onReady(); btn.before(gbtn); sincronizar();
+  }
+  if(document.readyState==='complete') entrarSinGoogle(); else window.addEventListener('load',entrarSinGoogle);
+
+  // ── Acceso con usuario propio en la pantalla de inicio ──
+  (function(){
+    const login=document.getElementById('login-screen'), g=document.getElementById('btn-signin');
+    if(!login||!g) return;
+    const f=document.createElement('form'); f.id='vm-acceso';
+    f.style.cssText='display:flex;flex-direction:column;gap:8px;width:100%;max-width:280px;margin:0 auto 14px';
+    const c='padding:11px;border:1px solid #cbbfdc;border-radius:10px;font-size:15px';
+    const sub=[...login.querySelectorAll('p,div')].find(e=>/Inicia sesión con tu cuenta de Google/.test(e.textContent)&&!e.querySelector('button')); if(sub) sub.innerHTML=sub.innerHTML.replace('Inicia sesión con tu cuenta de Google','Entra con tu usuario');
+    f.innerHTML='<input name="u" autocomplete="username" autocapitalize="none" placeholder="Usuario" aria-label="Usuario" required style="'+c+'"><input name="c" type="password" autocomplete="current-password" placeholder="Contraseña" aria-label="Contraseña" required style="'+c+'"><button style="padding:11px;border:0;border-radius:10px;background:#683D8F;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Entrar</button><p role="alert" style="color:#dc2626;font-size:12px;margin:0"></p>';
+    g.before(f);
+    f.addEventListener('submit',async ev=>{
+      ev.preventDefault();
+      const u=f.u.value.trim().toLowerCase();
+      const {error}=await db.auth.signInWithPassword({email:u.includes('@')?u:u+DOMINIO,password:f.c.value});
+      if(error){ f.querySelector('[role=alert]').textContent='Usuario o contraseña incorrectos.'; return; }
+      f.reset(); await entrarSinGoogle();
+      if(!localStorage.getItem(PIN)) dialogoPin(true);
+    });
+  })();
   setTimeout(sincronizar,4000);
   setInterval(sincronizar,5*60*1000);
 })();
