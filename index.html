@@ -509,11 +509,19 @@ textarea.fc{min-height:80px;resize:vertical}
 .k-thumb{height:90px}
 .kc-cli{font-size:14.5px}
 #vm-db-btn,#vm-g-btn{width:auto!important;white-space:nowrap;font-size:12px;font-weight:700;padding:0 12px;color:#fff}
-.vm-res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px 20px 0;flex-shrink:0}
+.vm-res{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:12px 20px 0;flex-shrink:0}
 .vm-kpi{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .vm-kpi span{display:block;font-size:12px;color:var(--soft);font-weight:600}
 .vm-kpi b{font-size:22px;font-weight:900}
 .vm-kpi small{display:block;font-size:11px;color:var(--soft)}
+#vm-res .vm-kpi em{font-style:normal;font-size:14px;font-weight:800;margin-left:8px}
+.vm-ok em{color:#047857}.vm-no em{color:#dc2626}
+.k-col.vm-plegable>.k-head{cursor:pointer;user-select:none}
+.k-col.vm-plegable>.k-head::after{content:'▾';margin-left:8px;color:var(--soft)}
+.k-col.vm-cerrada>.k-head::after{content:'▸'}
+.k-col.vm-cerrada{align-self:flex-start}
+.k-col.vm-cerrada>.k-head{border-bottom:1px solid var(--line);border-radius:14px}
+.k-col.vm-cerrada>.k-body{display:none}
 @media(max-width:800px){.vm-res{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 12px 0}}
 </style>
 </head>
@@ -4208,19 +4216,68 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script id="vm-resumen">
 (function(){
   const base=renderKanban, mx=n=>'$'+Math.round(n).toLocaleString('es-MX');
+  const abiertas={entregado:false,perdido:false};       // ambas empiezan cerradas
+  function plegar(){
+    Object.keys(abiertas).forEach(estado=>{
+      const col=document.querySelector('.k-col.stage-'+estado); if(!col) return;
+      const head=col.querySelector('.k-head'), buscando=!!kanbanSearchQuery;   // al buscar se abren
+      col.classList.add('vm-plegable');
+      const pinta=()=>{ const cerrada=!abiertas[estado]&&!buscando; col.classList.toggle('vm-cerrada',cerrada); head.setAttribute('aria-expanded',String(!cerrada)); };
+      head.tabIndex=0; head.setAttribute('role','button');
+      head.onclick=()=>{ abiertas[estado]=!abiertas[estado]; pinta(); };
+      head.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); head.onclick(); } };
+      pinta();
+    });
+  }
   renderKanban=function(){
-    base();
+    base(); plegar();
     const main=document.querySelector('.kanban-main'); if(!main) return;
     let box=document.getElementById('vm-res');
     if(!box){box=document.createElement('div');box.id='vm-res';box.className='vm-res';main.prepend(box);}
     const de=a=>projects.filter(p=>a.includes(p.estado));
     const suma=a=>a.reduce((s,p)=>s+(parseFloat(p.monto)||0),0);
     const k=(t,a,n)=>`<div class="vm-kpi"><span>${t}</span><b>${a.length}</b><small>${n}</small></div>`;
-    const pen=de(['pendiente','cotizando']), cot=de(['cotizado']), cur=de(['autorizado','fichatecnica','produccion']), ent=de(['entregado']);
-    box.innerHTML=k('Por cotizar',pen,'Meta: responder en 24 h')+k('Cotizadas sin cierre',cot,mx(suma(cot))+' sin IVA')+k('En proceso',cur,mx(suma(cur))+' sin IVA')+k('Entregadas',ent,mx(suma(ent))+' sin IVA');
+    const pen=de(['pendiente','cotizando']), cot=de(['cotizado']), cur=de(['autorizado','fichatecnica','produccion']), ent=de(['entregado']), per=de(['perdido']);
+    const tot=projects.length, cerr=ent.length+per.length, pc=(n,d)=>d?Math.round(n*1000/d)/10+'%':'0%';
+    const q=(t,a,cls)=>`<div class="vm-kpi ${cls}"><span>${t}</span><b>${a.length}</b><em>${pc(a.length,tot)}</em><small>de ${tot} peticiones · ${pc(a.length,cerr)} de las cerradas</small></div>`;
+    box.innerHTML=k('Por cotizar',pen,'Meta: responder en 24 h')+k('Cotizadas sin cierre',cot,mx(suma(cot))+' sin IVA')+k('En proceso',cur,mx(suma(cur))+' sin IVA')+q('Entregados',ent,'vm-ok')+q('Perdidos',per,'vm-no');
   };
 })();
 </script>
+<style id="vm-compacto">
+@media(min-width:900px){
+  body{font-size:13px}
+  .app-header{height:42px;padding:0 12px;gap:10px}
+  .app-header .hdr-btn{height:28px}
+  .tasks-sidebar{width:116px!important;min-width:116px!important}
+  .tasks-sidebar:has(details[open]){width:240px!important;min-width:240px!important}
+  #vm-agenda,#vm-tareas{margin:4px 5px!important;border-radius:8px!important}
+  #vm-agenda>summary,#vm-tareas>summary{padding:4px 7px!important;font-size:11px!important;gap:4px;white-space:nowrap}
+  #vm-res{gap:6px!important;padding:6px 10px 0!important}
+  #vm-res .vm-kpi{padding:4px 10px!important}
+  #vm-res .vm-kpi span{font-size:11px!important}
+  #vm-res .vm-kpi b{display:inline!important;font-size:17px!important;margin-right:4px}
+  #vm-res .vm-kpi small{font-size:10px!important;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kanban-main>div[style]{padding:5px 10px!important;gap:6px!important}
+  .kanban-main>div[style] button,#kanban-search{font-size:11.5px!important;padding:4px 9px!important;min-height:0!important}
+  .kanban-wrap{padding:6px 8px 4px;overflow-y:hidden}
+  .kanban-board{gap:6px;min-width:100%;width:max-content;height:100%;align-items:stretch}
+  .kanban-board{width:100%}
+  .k-col{flex:1 1 0;width:auto;min-width:148px;display:flex;flex-direction:column;min-height:0}
+  .k-head{padding:5px 8px;font-size:10px;letter-spacing:0;gap:4px}
+  .k-body{padding:4px;gap:4px;overflow-y:auto;min-height:0;flex:0 1 auto}
+  .k-thumb{height:56px}
+  .k-body-pad{padding:6px 7px}
+  .kc-cli{font-size:11.5px;line-height:1.2;margin-bottom:1px}
+  .kc-prod{font-size:10.5px;margin-bottom:3px}
+  .kc-row{gap:3px}
+  .kc-pet,.kc-folio,.kc-vence,.kc-ent,.kc-ft,.kc-env{font-size:9px;padding:0 3px}
+  .kc-monto{font-size:10.5px}
+  .k-col.vm-cerrada{flex:0 0 34px;min-width:34px;align-self:stretch}
+  .k-col.vm-cerrada>.k-head{writing-mode:vertical-rl;height:100%;justify-content:flex-start;padding:10px 6px;border-radius:10px}
+  .k-col.vm-cerrada>.k-head span[title]{display:none}
+}
+</style>
 <style id="vm-agenda-css">
 #right-panel,#btn-toggle-right,#panel-expand-btn{display:none!important}
 #vm-agenda,#vm-tareas{margin:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);flex-shrink:0}
@@ -4244,12 +4301,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   const seg=document.getElementById('seg-cot');
   if(seg){
     const t=document.createElement('details'); t.id='vm-tareas';
-    t.innerHTML='<summary><span>📌 Tareas · Cotizados</span></summary>';
+    t.innerHTML='<summary><span>📌 Tareas</span></summary>';
     const titulo=t.querySelector('span');
     t.append(seg); d.after(t);
     new MutationObserver(()=>{                       // cantidad visible aun con la sección cerrada
       const m=(seg.querySelector('.seg-sub')||{}).textContent?.match(/(\d+) cotizad/);
-      titulo.textContent='📌 Tareas · Cotizados'+(m?' ('+m[1]+')':'');
+      titulo.textContent='📌 Tareas'+(m?' ('+m[1]+')':'');
     }).observe(seg,{childList:true,subtree:true});
   }
   d.addEventListener('toggle',()=>{
@@ -4278,27 +4335,35 @@ document.addEventListener('DOMContentLoaded',()=>{
       poner(p.id,p.fotos); return {...p,fotos:[],hasFotos:true};
     }));
   };
-  renderKanban=function(){ projects=conFotos(projects); pintar(); };
+  renderKanban=function(){
+    projects=conFotos(projects); pintar();
+    const b=document.getElementById('vm-g-btn');
+    if(b){ const n=projects.filter(p=>p.fotosBundleId&&!(p.fotos&&p.fotos.length)).length;
+      b.textContent=accessToken?'Google conectado':'Conectar Google'+(n?' · faltan '+n+' fotos':''); }
+  };
   loadFotasFromDrive=async function(){
     if(!accessToken||corriendo) return;
     const cola=conFotos(projects).filter(p=>p.fotosBundleId&&!(p.fotos&&p.fotos.length));
     if(!cola.length) return;
     corriendo=true;
-    const total=cola.length; let hechas=0;
+    const total=cola.length; let hechas=0, bien=0, motivo='';
     async function obrero(){
       let p;
       while((p=cola.shift())){
         try{
           const d=JSON.parse(await driveDownload(p.fotosBundleId));
-          if(d&&d.fotos&&d.fotos.length) poner(p.id,d.fotos);
-        }catch(e){ console.warn('foto',p.folio,e); }
+          if(d&&d.fotos&&d.fotos.length){ poner(p.id,d.fotos); bien++; }
+          else motivo=motivo||'paquete vacío';
+        }catch(e){ console.warn('foto',p.folio,e); motivo=motivo||e.message; }
         hechas++; setStatus('📷 Cargando fotos '+hechas+' de '+total);
+        if(hechas%12===1) toast('📷 Cargando fotos '+hechas+' de '+total);
         if(hechas%12===0) renderKanban();
       }
     }
     await Promise.all(Array.from({length:6},obrero));
     corriendo=false; renderKanban(); saveLocal(projects);
-    setStatus('📷 Fotos cargadas');
+    const res='📷 Fotos: '+bien+' de '+total+' cargadas'+(bien<total?' · fallo: '+motivo:'');
+    setStatus(res); toast(res); if(bien<total) alert(res+'\nMándale este mensaje a Claude.');
   };
   const req=indexedDB.open('vm_fotos',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('f');
@@ -4320,6 +4385,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const CORREO='hola@vamerch.mx';   // identidad de Ventas dentro de la app
   const DOMINIO='@vamerch.local';    // usuarios inventados: no son buzones de correo
   const db=window.supabase.createClient('https://heslodnzhcpshcksswzl.supabase.co','sb_publishable_uVQIZo21WjRcoUIC7MlyjA_3NlajQhF');
+  window.vmDB=db;
   const baseSave=saveLocal;
   let timer=null, busy=false, otra=false;
   const btn=document.createElement('button');
@@ -4361,6 +4427,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(error) throw error;
       }
       estado('Base de datos al día');
+      if(window.vmComentarios) window.vmComentarios();
     }catch(e){
       console.error('vm-db:',e); estado('⚠️ Base sin guardar');
       toast('⚠️ No se pudo guardar en la base de datos');
@@ -4475,6 +4542,190 @@ document.addEventListener('DOMContentLoaded',()=>{
   })();
   setTimeout(sincronizar,4000);
   setInterval(sincronizar,5*60*1000);
+})();
+</script>
+<script id="vm-comentarios">
+(function(){
+  const db=window.vmDB; if(!db) return;
+  const cargar=loadActividad, guardar=saveActividad, registrar=registrarSeguimiento;
+  let filas=[], ocupado=false;
+  const tel10=t=>{ const m=String(t||'').match(/\+?[0-9][0-9 ()+.-]{8,}[0-9]/); const d=m?m[0].replace(/\D/g,''):''; return d.length>=10?d.slice(-10):null; };
+  const conGoogle=()=>!!(accessToken&&checkToken());
+  const deTarjeta=p=>filas.filter(f=>f.peticion_id?f.peticion_id===p.id:(f.telefono&&f.telefono===tel10(p.contacto)&&!['perdido','entregado'].includes(p.estado)));
+  const unir=(base,p)=>{
+    const ids=new Set(base.map(i=>i.id));
+    return base.concat(deTarjeta(p).filter(f=>!ids.has(f.id)).map(f=>({id:f.id,tipo:f.tipo,autor:f.autor,texto:f.texto,assignedTo:null,hecha:f.hecha,ts:Number(f.ts)}))).sort((a,b)=>a.ts-b.ts);
+  };
+  async function subir(p,items,enDrive){
+    const previas=new Map(filas.map(f=>[f.id,f]));
+    const nuevas=items.filter(i=>i&&i.id&&String(i.texto||'').trim()).map(i=>{
+      const a=previas.get(i.id);
+      return {id:i.id,peticion_id:a?a.peticion_id:p.id,telefono:a?a.telefono:tel10(p.contacto),texto:String(i.texto).slice(0,4000),
+        tipo:i.tipo||'nota',autor:i.autor||(a&&a.autor)||'',origen:a?a.origen:'app',hecha:!!i.hecha,ts:i.ts||Date.now(),en_drive:enDrive||!!(a&&a.en_drive)};
+    });
+    if(!nuevas.length) return;
+    const {error}=await db.from('comentarios').upsert(nuevas);
+    if(error) throw error;
+    const ids=new Set(nuevas.map(f=>f.id));
+    filas=filas.filter(f=>!ids.has(f.id)).concat(nuevas);
+  }
+  loadActividad=async function(p){
+    const base=conGoogle()?await cargar(p):(loadActCache()[p.id]||[]);
+    return unir(base,p);
+  };
+  saveActividad=async function(p,items){
+    let enDrive=false;
+    if(conGoogle()){ await guardar(p,items); enDrive=JSON.stringify(loadActCache()[p.id])===JSON.stringify(items); }
+    else{ const c=loadActCache(); c[p.id]=items; saveActCache(c); }
+    try{ await subir(p,items,enDrive); }
+    catch(e){ console.warn('comentarios:',e); toast('⚠️ El comentario no llegó a la base de datos'); }
+  };
+  registrarSeguimiento=async function(pid){
+    if(conGoogle()) return registrar(pid);
+    const inp=document.querySelector('[data-segin="'+pid+'"]'), texto=(inp&&inp.value||'').trim();
+    const p=projects.find(x=>x.id===pid); if(!texto||!p) return;
+    const items=await loadActividad(p);
+    await saveActividad(p,[...items,{id:uid(),tipo:'nota',autor:currentUser.name,autorEmail:currentUser.email,texto,assignedTo:null,hecha:false,ts:Date.now()}]);
+    toast('✅ Guardado en la base; pasará a Drive al conectar Google');
+    renderProjTasksPanel(true);
+  };
+  // Con Google conectado: lleva a Drive lo que falta y sube a la base el historial de Drive
+  async function conDrive(){
+    for(const p of projects.filter(p=>deTarjeta(p).some(f=>!f.en_drive))){
+      if(!conGoogle()) return;
+      try{
+        const f=p.actividadId?{id:p.actividadId}:await driveFindFile(actFileName(p));
+        const base=f?(JSON.parse(await driveDownload(f.id))||[]):[];   // si falla la lectura, no se escribe
+        const items=unir(base,p);
+        await guardar(f?{...p,actividadId:f.id}:p,items);
+        if(JSON.stringify(loadActCache()[p.id])===JSON.stringify(items)) await subir(p,items,true);
+      }catch(e){ console.warn('a Drive:',p.folio,e); }
+    }
+    const hechas=new Set(JSON.parse(localStorage.getItem('vm_hist')||'[]'));
+    const cola=projects.filter(p=>p.actividadId&&!hechas.has(p.id));
+    const obrero=async()=>{ let p; while((p=cola.shift())&&conGoogle()){
+      try{ await subir(p,JSON.parse(await driveDownload(p.actividadId))||[],true); hechas.add(p.id); localStorage.setItem('vm_hist',JSON.stringify([...hechas])); }
+      catch(e){ console.warn('historial:',p.folio,e); }
+    } };
+    await Promise.all([obrero(),obrero(),obrero(),obrero()]);
+  }
+  window.vmComentarios=async function(){
+    if(ocupado) return; ocupado=true;
+    try{
+      const todas=[];
+      for(let i=0;;i+=1000){
+        const {data,error}=await db.from('comentarios').select('*').order('id').range(i,i+999);
+        if(error) throw error;
+        todas.push(...data); if(data.length<1000) break;
+      }
+      filas=todas;
+      if(conGoogle()) await conDrive();
+      const c=loadActCache(); let cambio=false;
+      projects.forEach(p=>{ if(!deTarjeta(p).length) return; const u=unir(c[p.id]||[],p); if(JSON.stringify(u)!==JSON.stringify(c[p.id])){ c[p.id]=u; cambio=true; } });
+      if(cambio){ saveActCache(c); renderProjTasksPanel(true); }
+    }catch(e){ console.warn('comentarios:',e); }
+    finally{ ocupado=false; }
+  };
+})();
+</script>
+<style>
+.k-thumb,.kanban .k-thumb{height:84px!important;object-fit:contain!important;background:#f4f2f7}
+</style>
+<script id="vm-minis">
+(function(){
+  // Miniaturas en la base: las tarjetas muestran la imagen sin depender de Google.
+  // Nunca se meten en p.fotos, para no sobrescribir las fotos originales de Drive.
+  const db=window.vmDB; if(!db) return;
+  const minis=new Map(), revisadas=new Map();
+  let cargado=false, cargando=false, subiendo=false, timer=null;
+  const pintar=renderKanban;
+
+  const reducir=src=>new Promise((ok,no)=>{
+    const i=new Image();
+    i.onload=()=>{
+      const f=Math.min(1,360/Math.max(i.width,i.height));
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(i.width*f)); c.height=Math.max(1,Math.round(i.height*f));
+      const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+      x.drawImage(i,0,0,c.width,c.height);
+      ok(c.toDataURL('image/jpeg',0.72));
+    };
+    i.onerror=()=>no(new Error('imagen ilegible'));
+    i.src=src;
+  });
+
+  function colocar(){
+    const porId=new Map(projects.map(p=>[String(p.id),p]));
+    document.querySelectorAll('.k-card[data-id]').forEach(card=>{
+      const p=porId.get(card.dataset.id), m=minis.get(card.dataset.id);
+      if(!p||!m||!(p.fotosBundleId||p.hasFotos)||card.querySelector('.k-thumb')) return;
+      const img=document.createElement('img');
+      img.className='k-thumb'; img.alt='foto'; img.loading='lazy'; img.src=m;
+      card.prepend(img);
+    });
+    const b=document.getElementById('vm-g-btn');
+    if(b&&!accessToken){
+      const n=projects.filter(p=>p.fotosBundleId&&!(p.fotos&&p.fotos.length)&&!minis.has(String(p.id))).length;
+      b.textContent='Conectar Google'+(n?' · faltan '+n+' fotos':'');
+    }
+  }
+
+  async function cargar(){
+    if(cargado||cargando) return;
+    const {data:{session}}=await db.auth.getSession();
+    if(!session) return;
+    cargando=true;
+    try{
+      for(let i=0;;i+=100){
+        const {data,error}=await db.from('fotos').select('peticion_id,miniatura').order('peticion_id').range(i,i+99);
+        if(error) throw error;
+        data.forEach(f=>minis.set(f.peticion_id,f.miniatura));
+        colocar();
+        if(data.length<100) break;
+      }
+      cargado=true;
+    }catch(e){ console.warn('minis:',e); }
+    cargando=false;
+    if(cargado) programar();
+  }
+
+  async function subir(){
+    if(!cargado||subiendo) return;
+    const {data:{session}}=await db.auth.getSession();
+    if(!session) return;
+    const cola=projects.filter(p=>p.fotos&&p.fotos[0]&&revisadas.get(String(p.id))!==p.fotos[0]);
+    if(!cola.length) return;
+    subiendo=true;
+    let lote=[], total=0, fallo=false;
+    const enviar=async()=>{
+      if(!lote.length) return;
+      const {error}=await db.from('fotos').upsert(lote.map(x=>x.fila));
+      if(error) throw error;
+      lote.forEach(x=>{ minis.set(x.fila.peticion_id,x.fila.miniatura); revisadas.set(x.fila.peticion_id,x.src); });
+      total+=lote.length; lote=[];
+    };
+    try{
+      for(const p of cola){
+        const id=String(p.id), src=p.fotos[0];
+        let m;
+        try{ m=await reducir(src); }catch(e){ revisadas.set(id,src); continue; }
+        if(minis.get(id)===m){ revisadas.set(id,src); continue; }
+        lote.push({src,fila:{peticion_id:id,miniatura:m,actualizado:new Date().toISOString()}});
+        if(lote.length===20) await enviar();
+      }
+      await enviar();
+    }catch(e){ console.warn('minis:',e); fallo=true; toast('⚠️ No se pudieron guardar las fotos en la base'); }
+    subiendo=false;
+    if(total) toast('📷 '+total+' fotos guardadas en la base');
+    if(!fallo) programar();
+  }
+  function programar(){ clearTimeout(timer); timer=setTimeout(subir,1500); }
+
+  renderKanban=function(){ pintar(); colocar(); cargar(); programar(); };
+  db.auth.onAuthStateChange((ev,s)=>{
+    if(ev==='SIGNED_OUT'){ minis.clear(); revisadas.clear(); cargado=false; }
+    else if(s) setTimeout(cargar,0);
+  });
 })();
 </script>
 </body>
