@@ -4221,6 +4221,30 @@ document.addEventListener('DOMContentLoaded',()=>{
   };
 })();
 </script>
+<style id="vm-agenda-css">
+#right-panel,#btn-toggle-right,#panel-expand-btn{display:none!important}
+#vm-agenda{margin:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);flex-shrink:0}
+#vm-agenda>summary{cursor:pointer;padding:11px 14px;font-weight:800;font-size:14px;list-style:none;display:flex;justify-content:space-between}
+#vm-agenda>summary::-webkit-details-marker{display:none}
+#vm-agenda>summary::after{content:'▸';color:var(--soft)}
+#vm-agenda[open]>summary::after{content:'▾'}
+#vm-agenda .rpanel-content{display:block;border-top:1px solid var(--line)}
+#vm-agenda #cal-body{max-height:52vh!important}
+</style>
+<script id="vm-agenda">
+(function(){
+  const agenda=document.getElementById('rtab-agenda'), lado=document.getElementById('tasks-sidebar');
+  if(!agenda||!lado) return;
+  const d=document.createElement('details'); d.id='vm-agenda';
+  d.innerHTML='<summary>📅 Agenda</summary>';
+  d.append(agenda); lado.prepend(d);
+  d.addEventListener('toggle',()=>{
+    if(!d.open) return;
+    agenda.classList.add('active'); renderCalendar();
+    if(accessToken) syncFromCalendar().then(()=>renderCalendar());
+  });
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
 <script id="vm-db">
 (function(){
