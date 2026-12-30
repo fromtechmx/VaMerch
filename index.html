@@ -4346,24 +4346,49 @@ document.addEventListener('DOMContentLoaded',()=>{
     const cola=conFotos(projects).filter(p=>p.fotosBundleId&&!(p.fotos&&p.fotos.length));
     if(!cola.length) return;
     corriendo=true;
-    const total=cola.length; let hechas=0, bien=0, motivo='';
-    async function obrero(){
-      let p;
-      while((p=cola.shift())){
-        try{
-          const d=JSON.parse(await driveDownload(p.fotosBundleId));
-          if(d&&d.fotos&&d.fotos.length){ poner(p.id,d.fotos); bien++; }
-          else motivo=motivo||'paquete vacío';
-        }catch(e){ console.warn('foto',p.folio,e); motivo=motivo||e.message; }
-        hechas++; setStatus('📷 Cargando fotos '+hechas+' de '+total);
-        if(hechas%12===1) toast('📷 Cargando fotos '+hechas+' de '+total);
-        if(hechas%12===0) renderKanban();
+    // primero los proyectos activos; perdidos y entregados al final
+    const peso=p=>p.estado==='perdido'?2:p.estado==='entregado'?1:0;
+    cola.sort((x,y)=>peso(x)-peso(y));
+    const total=cola.length; let hechas=0, bien=0, motivo='', sinSesion=false;
+    let barra=document.getElementById('vm-barra');
+    if(!barra){
+      barra=document.createElement('div'); barra.id='vm-barra'; barra.setAttribute('role','status');
+      barra.style.cssText='position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:9999;background:#2a1a3a;color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;max-width:92%;cursor:pointer';
+      barra.onclick=()=>barra.remove();
+    }
+    document.body.append(barra);
+    const avisar=t=>{ barra.textContent=t; setStatus(t); };
+    const espera=ms=>new Promise(r=>setTimeout(r,ms));
+    async function bajar(p){
+      for(let intento=0;;intento++){
+        try{ return await driveDownload(p.fotosBundleId); }
+        catch(e){
+          const pasajero=/Download (403|429|5\d\d)|fetch/i.test(e.message);
+          if(!pasajero||intento>=3) throw e;
+          await espera(1500*Math.pow(2,intento));
+        }
       }
     }
-    await Promise.all(Array.from({length:6},obrero));
+    async function obrero(){
+      let p;
+      while(!sinSesion&&(p=cola.shift())){
+        try{
+          const d=JSON.parse(await bajar(p));
+          if(d&&d.fotos&&d.fotos.length){ poner(p.id,d.fotos); bien++; }
+          else motivo=motivo||'paquete vacío';
+        }catch(e){
+          console.warn('foto',p.folio,e); motivo=motivo||(p.folio+': '+e.message);
+          if(/Download 401/.test(e.message)) sinSesion=true;
+        }
+        hechas++; avisar('📷 Cargando fotos '+hechas+' de '+total+' · no cierres ni recargues');
+        if(hechas%4===0) renderKanban();
+      }
+    }
+    avisar('📷 Cargando fotos 0 de '+total+' · no cierres ni recargues');
+    await Promise.all(Array.from({length:3},obrero));
     corriendo=false; renderKanban(); saveLocal(projects);
-    const res='📷 Fotos: '+bien+' de '+total+' cargadas'+(bien<total?' · fallo: '+motivo:'');
-    setStatus(res); toast(res); if(bien<total) alert(res+'\nMándale este mensaje a Claude.');
+    avisar(bien===total?'📷 Listo: '+bien+' fotos cargadas (toca para cerrar)'
+      :'📷 '+bien+' de '+total+' cargadas · '+(sinSesion?'la sesión de Google venció, vuelve a conectar':'fallo: '+motivo)+' (toca para cerrar)');
   };
   const req=indexedDB.open('vm_fotos',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('f');
@@ -4512,6 +4537,14 @@ document.addEventListener('DOMContentLoaded',()=>{
   const gbtn=document.createElement('button');
   gbtn.type='button'; gbtn.id='vm-g-btn'; gbtn.className='hdr-btn'; gbtn.textContent='Conectar Google';
   gbtn.addEventListener('click',()=>doLogin());
+  // Al vencer la sesión de Google no se interrumpe: la app sigue con la base
+  showReauthBanner=function(){
+    if(!accessToken) return;
+    accessToken=null; tokenExpiry=0;
+    if(!gbtn.isConnected) btn.before(gbtn);
+    gbtn.textContent='Conectar Google';
+    toast('Google se desconectó. Sigues trabajando con la base; conecta solo para fotos, adjuntos o reportes.');
+  };
   async function entrarSinGoogle(){
     if(location.hash.includes('access_token=')) return;
     const {data:{session}}=await db.auth.getSession();
@@ -4719,13 +4752,115 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(total) toast('📷 '+total+' fotos guardadas en la base');
     if(!fallo) programar();
   }
-  function programar(){ clearTimeout(timer); timer=setTimeout(subir,1500); }
+  function programar(){ if(!timer) timer=setTimeout(()=>{ timer=null; subir(); },1500); }
 
   renderKanban=function(){ pintar(); colocar(); cargar(); programar(); };
   db.auth.onAuthStateChange((ev,s)=>{
     if(ev==='SIGNED_OUT'){ minis.clear(); revisadas.clear(); cargado=false; }
     else if(s) setTimeout(cargar,0);
   });
+})();
+</script>
+<style>
+#vm-correos{margin:4px 5px;border:1px solid var(--line);border-radius:8px;background:var(--paper);flex-shrink:0}
+#vm-correos>summary{cursor:pointer;padding:4px 7px;font-weight:800;font-size:11px;list-style:none;display:flex;justify-content:space-between;gap:4px;white-space:nowrap}
+#vm-correos>summary::-webkit-details-marker{display:none}
+#vm-correos>summary::after{content:'▸';color:var(--soft)}
+#vm-correos[open]>summary::after{content:'▾'}
+#vm-correos .vmc{border-top:1px solid var(--line);padding:6px;max-height:55vh;overflow-y:auto;font-size:11px}
+#vm-correos a{display:block;text-decoration:none;color:inherit;border-bottom:1px solid var(--line);padding:5px 2px}
+#vm-correos a b,#vm-correos a span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#vm-correos a small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--soft)}
+#vm-correos button{font-size:11px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;font-weight:700}
+#vm-correos .nota{color:var(--soft);margin:0 0 5px}
+</style>
+<script id="vm-correo">
+(function(){
+  // Vista previa (solo lectura) de correos de cotización. No se guardan en la base ni en Drive.
+  const CUENTA='hola@vamerch.mx', CACHE='vm_correos_v1';
+  const ALCANCE='https://www.googleapis.com/auth/gmail.readonly';
+  const BUSQUEDA='{cotizar "solicitud de cotización" "solicitud de cotizacion"} -from:me newer_than:60d';
+  const antes=document.getElementById('vm-tareas')||document.getElementById('vm-agenda');
+  if(!antes) return;
+  const d=document.createElement('details'); d.id='vm-correos';
+  d.innerHTML='<summary><span>📧 Correos</span></summary><div class="vmc"></div>';
+  antes.after(d);
+  const titulo=d.querySelector('summary span'), caja=d.querySelector('.vmc');
+  let cargando=false, aviso='';
+  const leer=()=>{ try{ return JSON.parse(localStorage.getItem(CACHE)); }catch(e){ return null; } };
+  const el=(tag,texto,clase)=>{ const x=document.createElement(tag); if(texto) x.textContent=texto; if(clase) x.className=clase; return x; };
+  const claro=s=>new DOMParser().parseFromString(s||'','text/html').body.textContent;
+
+  function conectar(){
+    const u=new URL(buildAuthUrl());
+    u.searchParams.set('scope',u.searchParams.get('scope')+' '+ALCANCE);
+    u.searchParams.set('login_hint',CUENTA);
+    window.location.href=u.toString();
+  }
+  function pintar(){
+    const c=leer();
+    titulo.textContent='📧 Correos'+(c?' ('+c.items.length+')':'');
+    caja.textContent='';
+    if(aviso) caja.append(el('p',aviso,'nota'));
+    const b=el('button',accessToken?'Actualizar':'Conectar correo'); b.type='button';
+    b.onclick=()=>accessToken?traer():conectar();
+    caja.append(b);
+    if(accessToken&&aviso){ const p=el('button','Dar permiso de correo'); p.type='button'; p.onclick=conectar; caja.append(' ',p); }
+    if(!c) return;
+    caja.append(el('p','Visto: '+new Date(c.hora).toLocaleString('es-MX',{dateStyle:'short',timeStyle:'short'}),'nota'));
+    if(!c.items.length) caja.append(el('p','Sin solicitudes en los últimos 60 días.','nota'));
+    c.items.forEach(m=>{
+      const a=el('a'); a.target='_blank'; a.rel='noopener';
+      a.href='https://mail.google.com/mail/?authuser='+encodeURIComponent(CUENTA)+'#all/'+encodeURIComponent(m.hilo);
+      a.title=m.asunto;
+      a.append(el('b',m.de),el('span',m.asunto),el('small',m.fecha+' · '+m.texto));
+      caja.append(a);
+    });
+  }
+  async function gmail(ruta){
+    const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/'+ruta,{headers:{Authorization:'Bearer '+accessToken}});
+    if(!r.ok){ const t=await r.text(); const e=new Error(String(r.status)); e.detalle=t; throw e; }
+    return r.json();
+  }
+  async function traer(){
+    if(cargando||!accessToken) return;
+    cargando=true; aviso='Buscando correos…'; pintar();
+    try{
+      const yo=await gmail('profile');
+      if(String(yo.emailAddress).toLowerCase()!==CUENTA){
+        localStorage.removeItem(CACHE);
+        aviso='Conectaste '+yo.emailAddress+'. Esta sección solo muestra '+CUENTA+'.';
+      }else{
+        const lista=(await gmail('messages?maxResults=20&q='+encodeURIComponent(BUSQUEDA))).messages||[];
+        const items=await Promise.all(lista.map(async x=>{
+          const m=await gmail('messages/'+x.id+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject');
+          const h=n=>((m.payload.headers||[]).find(k=>k.name.toLowerCase()===n)||{}).value||'';
+          return {hilo:m.threadId, de:h('from').replace(/\s*<.*>/,'').replace(/"/g,'')||h('from'),
+            asunto:h('subject')||'(sin asunto)', texto:claro(m.snippet),
+            fecha:new Date(+m.internalDate).toLocaleDateString('es-MX',{day:'2-digit',month:'short'})};
+        }));
+        const vistos=new Set();
+        localStorage.setItem(CACHE,JSON.stringify({hora:Date.now(),items:items.filter(i=>!vistos.has(i.hilo)&&vistos.add(i.hilo))}));
+        aviso='';
+      }
+    }catch(e){
+      console.warn('correo:',e.message,e.detalle);
+      aviso=/has not been used|accessNotConfigured|SERVICE_DISABLED/.test(e.detalle||'')
+        ?'Falta activar la Gmail API en Google Cloud.'
+        :e.message==='403'||e.message==='401'?'Falta el permiso para leer el correo.':'No se pudo leer el correo ('+e.message+').';
+    }
+    cargando=false; pintar();
+  }
+  d.addEventListener('toggle',()=>{
+    if(!d.open) return;
+    const c=leer(); pintar();
+    if(accessToken&&(!c||Date.now()-c.hora>300000)) traer();
+  });
+  const borrar=()=>{ localStorage.removeItem(CACHE); aviso=''; pintar(); };
+  if(window.vmDB) window.vmDB.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT') borrar(); });
+  const out=document.getElementById('btn-logout');
+  if(out) out.addEventListener('click',()=>{ if(document.getElementById('app').style.display==='none') borrar(); });
+  pintar();
 })();
 </script>
 </body>
